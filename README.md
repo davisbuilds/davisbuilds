@@ -2,7 +2,7 @@
 <a href="https://davisbuilds.net">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./profile/masthead-dark.svg">
-  <img alt="Hi, I'm Davis. Systems engineer obsessed with building. Links to davisbuilds.net." src="./profile/masthead-light.svg" width="100%">
+  <img alt="Hi, I'm Davis. Agent-native builder. Links to davisbuilds.net." src="./profile/masthead-light.svg" width="100%">
 </picture>
 </a>
 

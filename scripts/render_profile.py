@@ -328,14 +328,14 @@ def gear_stamp(svg: "Svg", x: float, y: float, size: float) -> None:
 
 def masthead(theme: dict[str, str]) -> str:
     t = theme
-    svg = Svg(244, t, "Hi, I'm Davis. Systems engineer obsessed with building.")
+    svg = Svg(244, t, "Hi, I'm Davis. Agent-native builder.")
     svg.add(f'<line x1="0" y1="34.5" x2="{WIDTH}" y2="34.5" stroke="{t["ink"]}"/>')
     svg.label(20, 22, "Spec. 001 · Operator")
     svg.label(WIDTH - 20, 22, "Sheet 1 of 1 · davisbuilds.net", anchor="end")
     svg.add(svg.txt(18, 112, [("Hi, I'm ", None), ("Davis", t["signal"])], "display", 62, t["ink"],
                     extra=' letter-spacing="-0.025em"'))
-    svg.add(svg.txt(20, 152, [("Systems engineer obsessed with ", None), ("building", t["signal"]),
-                              (".", None)], "sub", 23, t["ink"], extra=' letter-spacing="-0.01em"'))
+    svg.add(svg.txt(20, 152, [("Agent-native ", None), ("builder", t["signal"])], "sub", 23, t["ink"],
+                    extra=' letter-spacing="-0.01em"'))
     svg.css = SIGN_OFF_MOTION
     gear_stamp(svg, 762, 50, 58)
     px, pw = 584, 104
