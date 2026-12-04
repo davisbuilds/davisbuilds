@@ -334,7 +334,7 @@ def masthead(theme: dict[str, str]) -> str:
     svg.label(WIDTH - 20, 22, "Sheet 1 of 1 · davisbuilds.net", anchor="end")
     svg.add(svg.txt(18, 112, [("Hi, I'm ", None), ("Davis", t["signal"])], "display", 62, t["ink"],
                     extra=' letter-spacing="-0.025em"'))
-    svg.add(svg.txt(20, 152, [("Agent-native ", None), ("builder", t["signal"])], "sub", 23, t["ink"],
+    svg.add(svg.txt(20, 152, [("Agent-native ", None), ("builder", t["signal"]), (".", None)], "sub", 23, t["ink"],
                     extra=' letter-spacing="-0.01em"'))
     svg.css = SIGN_OFF_MOTION
     gear_stamp(svg, 762, 50, 58)
@@ -350,10 +350,9 @@ def masthead(theme: dict[str, str]) -> str:
     cells = [
         ("Title", "davisbuilds.net"),
         ("Drawn", "D. Gee"),
-        ("Role", "Senior AI/ML Engineer"),
-        ("Focus", "AI infrastructure · context engineering"),
+        ("Focus", "AI infra · evals · context engineering"),
     ]
-    widths = [170, 110, 210, 350]
+    widths = [170, 110, 560]
     x = 0
     for (name, value), width in zip(cells, widths):
         if x:
