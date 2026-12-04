@@ -350,10 +350,9 @@ def masthead(theme: dict[str, str]) -> str:
     cells = [
         ("Title", "davisbuilds.net"),
         ("Drawn", "D. Gee"),
-        ("Role", "Senior AI/ML Engineer"),
-        ("Focus", "AI infrastructure · context engineering"),
+        ("Focus", "AI infra · evals · context engineering"),
     ]
-    widths = [170, 110, 210, 350]
+    widths = [170, 110, 560]
     x = 0
     for (name, value), width in zip(cells, widths):
         if x:
