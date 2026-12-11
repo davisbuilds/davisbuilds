@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the profile README's images in davisbuilds.net's drawing-sheet style.
+"""Render the profile README's images in davisbuilds.net's Signal hardware style.
 
 Writes four SVGs to profile/: a masthead and a GitHub readout, each in a light
 and a dark variant for the README's <picture> elements.
@@ -51,23 +51,55 @@ WIDTH = 840
 # WHY: copied from davisbuilds.net src/styles/tokens.css so the profile matches the site.
 THEMES = {
     "light": {
-        "paper": "#e9ece8", "sheet": "#f4f5f2", "ink": "#16212b", "muted": "#5a6772",
-        "rule": "#c2cbd2", "grid": "rgba(58,98,138,0.07)", "signal": "#b7460a",
-        "agent": "#ee6a1c", "agent_dark": "#b9500f", "agent_hi": "#ffb27a",
+        "chassis": "#ebe9e3",
+        "panel": "#f6f5f1",
+        "recess": "#e2dfd7",
+        "ink": "#16181a",
+        "muted": "#595c63",
+        "line": "#d3cfc5",
+        "signal": "#c93c11",
+        "ok": "#147a52",
+        "oled_bg": "#111316",
+        "oled_fg": "#eef2ee",
+        "oled_muted": "#93a09d",
+        "oled_line": "#252a30",
+        "oled_ok": "#32d694",
+        "oled_signal": "#ff6234",
+        "cell_empty": "#e2dfd7",
+        "agent": "#f04a18",
+        "agent_dark": "#b9360e",
+        "agent_hi": "#ffb27a",
     },
     "dark": {
-        "paper": "#0d1317", "sheet": "#121a1f", "ink": "#dbe3e7", "muted": "#8796a0",
-        "rule": "#2a3740", "grid": "rgba(140,180,210,0.05)", "signal": "#ff7a33",
-        "agent": "#ff7a33", "agent_dark": "#c4561a", "agent_hi": "#ffc39a",
+        "chassis": "#151619",
+        "panel": "#1d1f23",
+        "recess": "#111215",
+        "ink": "#eeeff1",
+        "muted": "#989da7",
+        "line": "#2d3037",
+        "signal": "#ff6b3d",
+        "ok": "#32d694",
+        "oled_bg": "#090b0d",
+        "oled_fg": "#eef3ee",
+        "oled_muted": "#8a9894",
+        "oled_line": "#20242a",
+        "oled_ok": "#32d694",
+        "oled_signal": "#ff6234",
+        "cell_empty": "#282b32",
+        "agent": "#ff6234",
+        "agent_dark": "#c44a22",
+        "agent_hi": "#ffc39a",
     },
 }
 
 FACES = {
-    "display": ("Archivo Display", "archivo.woff2", {"wght": 820, "wdth": 112}),
-    "sub": ("Archivo Sub", "archivo.woff2", {"wght": 760, "wdth": 108}),
+    "display": ("Bricolage Display", "bricolage-grotesque.woff2", {"wght": 700}),
+    "sub": ("Bricolage Sub", "bricolage-grotesque.woff2", {"wght": 500}),
     "mono": ("JetBrains Mono", "jetbrains-mono.woff2", {"wght": 450}),
     "mono-bold": ("JetBrains Mono Bold", "jetbrains-mono.woff2", {"wght": 700}),
 }
+
+FOLDER_PATH = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
 
 
 @dataclass
@@ -208,6 +240,7 @@ class Svg:
 
     def __init__(self, height: int, theme: dict[str, str], title: str):
         self.height, self.t, self.title = height, theme, title
+        self.defs: list[str] = []
         self.parts: list[str] = []
         self.css = ""
         self.text: dict[str, str] = {face: "" for face in FACES}
@@ -215,8 +248,11 @@ class Svg:
     def add(self, markup: str) -> None:
         self.parts.append(markup)
 
+    def add_def(self, markup: str) -> None:
+        self.defs.append(markup)
+
     def label(self, x: float, y: float, text: str, anchor: str = "start", fill: str | None = None,
-              size: float = 10.5, upper: bool = True) -> None:
+              size: float = 10, upper: bool = True) -> None:
         shown = text.upper() if upper else text
         spacing = ' letter-spacing="0.08em"' if upper else ""
         self.add(self.txt(x, y, shown, "mono", size, fill or self.t["muted"], anchor, spacing))
@@ -236,18 +272,43 @@ class Svg:
     def render(self) -> str:
         faces = "".join(font_face(face, text) for face, text in self.text.items() if text)
         t = self.t
+        defs_markup = (
+            f'<defs><clipPath id="card"><rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{self.height - 1}" rx="16"/></clipPath>'
+            + "".join(self.defs)
+            + "</defs>"
+        )
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{self.height}" '
             f'viewBox="0 0 {WIDTH} {self.height}" role="img" aria-label="{html.escape(self.title)}">'
             f"<title>{html.escape(self.title)}</title><style>{faces}{self.css}</style>"
-            f'<defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">'
-            f'<path d="M24 0H0V24" fill="none" stroke="{t["grid"]}" stroke-width="1"/></pattern></defs>'
-            f'<rect width="{WIDTH}" height="{self.height}" fill="{t["sheet"]}"/>'
-            f'<rect width="{WIDTH}" height="{self.height}" fill="url(#grid)"/>'
+            f"{defs_markup}"
+            f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{self.height - 1}" rx="16" fill="{t["panel"]}"/>'
+            f'<g clip-path="url(#card)">'
             + "".join(self.parts)
-            + f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{self.height - 1}" fill="none" '
-            f'stroke="{t["ink"]}" stroke-width="1"/></svg>\n'
+            + "</g>"
+            f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{self.height - 1}" rx="16" fill="none" '
+            f'stroke="{t["line"]}" stroke-width="1"/></svg>\n'
         )
+
+
+def folder_bar(svg: Svg, path: str, right_text: str, right_fill: str | None = None, right_arrow: bool = False) -> None:
+    t = svg.t
+    color = right_fill or t["muted"]
+    svg.add(
+        f'<svg x="20" y="13" width="16" height="16" viewBox="0 0 24 24">'
+        f'<path d="{FOLDER_PATH}" fill="none" stroke="{t["agent"]}" stroke-width="1.8" '
+        f'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    )
+    svg.add(svg.txt(44, 25.5, path, "mono", 12.5, t["muted"]))
+    text_x = WIDTH - 35 if right_arrow else WIDTH - 20
+    svg.add(svg.txt(text_x, 25.5, right_text, "mono", 11.5, color, anchor="end"))
+    if right_arrow:
+        svg.add(
+            f'<svg x="{WIDTH - 31}" y="15.5" width="12" height="12" viewBox="0 0 24 24">'
+            f'<path d="M7 17L17 7M9 7h8v8" fill="none" stroke="{color}" stroke-width="2.1" '
+            f'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        )
+    svg.add(f'<line x1="0" y1="42.5" x2="{WIDTH}" y2="42.5" stroke="{t["line"]}"/>')
 
 
 # WHY: the pixel crew is copied from davisbuilds.net src/scripts/intro.ts.
@@ -283,7 +344,7 @@ def walker(t: dict[str, str], x: float, y: float, phase: int, p: int = 2) -> str
 def foreman(t: dict[str, str], x: float, y: float, ticks: int = 4, p: int = 3) -> str:
     ox, oy = round(x - 4 * p), round(y - len(FOREMAN) * p)
     cx, cy = ox + 9 * p, oy + 3 * p
-    board = (f'<g shape-rendering="crispEdges"><rect x="{cx + .5}" y="{cy + .5}" width="12" height="16" fill="{t["sheet"]}" stroke="{t["ink"]}"/>'
+    board = (f'<g shape-rendering="crispEdges"><rect x="{cx + .5}" y="{cy + .5}" width="12" height="16" fill="{t["panel"]}" stroke="{t["ink"]}"/>'
              f'<rect x="{cx + 4}" y="{cy - 1}" width="5" height="2" fill="{t["ink"]}"/>')
     for i in range(ticks):
         board += f'<rect x="{cx + 3}" y="{cy + 3 + i * 3}" width="7" height="1" fill="{t["signal"]}"/>'
@@ -293,7 +354,7 @@ def foreman(t: dict[str, str], x: float, y: float, ticks: int = 4, p: int = 3) -
 
 def tick(t: dict[str, str], x: float, y: float, css: str = "") -> str:
     attr = f' class="{css}"' if css else ""
-    return (f'<path{attr} d="M{x - 5} {y}l3.5 4l7.5 -9" fill="none" stroke="{t["signal"]}" stroke-width="2.4" '
+    return (f'<path{attr} d="M{x - 5} {y}l3.5 4l7.5 -9" fill="none" stroke="{t["ok"]}" stroke-width="2.4" '
             'stroke-linecap="round" stroke-linejoin="round"/>')
 
 
@@ -318,48 +379,51 @@ LANE_MOTION = """.step-b{opacity:0}
 }"""
 
 
-def gear_stamp(svg: "Svg", x: float, y: float, size: float) -> None:
+def gear_stamp(svg: Svg, x: float, y: float, size: float) -> None:
     t = svg.t
     svg.add(f'<svg x="{x}" y="{y}" width="{size}" height="{size}" viewBox="0 0 40 40" overflow="visible">'
-            f'<path class="gear" d="{GEAR}" fill="none" stroke="{t["ink"]}" stroke-width="2"/></svg>')
+            f'<path class="gear" d="{GEAR}" fill="{t["chassis"]}" stroke="{t["ink"]}" stroke-width="1.9"/></svg>')
     svg.add(svg.txt(x + size / 2, y + size / 2 + size * 0.1, "DG", "display", size * 0.28, t["ink"], "middle",
                     ' letter-spacing="-0.02em"'))
 
 
 def masthead(theme: dict[str, str]) -> str:
     t = theme
-    svg = Svg(244, t, "Hi, I'm Davis. Agent-native builder.")
-    svg.add(f'<line x1="0" y1="34.5" x2="{WIDTH}" y2="34.5" stroke="{t["ink"]}"/>')
-    svg.label(20, 22, "Spec. 001 · Operator")
-    svg.label(WIDTH - 20, 22, "Sheet 1 of 1 · davisbuilds.net", anchor="end")
-    svg.add(svg.txt(18, 112, [("Hi, I'm ", None), ("Davis", t["signal"])], "display", 62, t["ink"],
-                    extra=' letter-spacing="-0.025em"'))
-    svg.add(svg.txt(20, 152, [("Agent-native ", None), ("builder", t["signal"]), (".", None)], "sub", 23, t["ink"],
-                    extra=' letter-spacing="-0.01em"'))
+    height = 232
+    svg = Svg(height, t, "Hi, I'm Davis. Agent-native builder.")
+    folder_bar(svg, "~/davis", "davisbuilds.net", right_fill=t["signal"], right_arrow=True)
+
+    svg.add(svg.txt(24, 114, [("Hi, I'm ", None), ("Davis", t["signal"])], "display", 56, t["ink"],
+                    extra=' letter-spacing="-0.03em"'))
+    svg.add(svg.txt(26, 150, [("Agent-native ", None), ("builder", t["signal"]), (".", None)], "sub", 22, t["ink"],
+                    extra=' letter-spacing="-0.015em"'))
+
     svg.css = SIGN_OFF_MOTION
-    gear_stamp(svg, 762, 50, 58)
-    px, pw = 584, 104
-    svg.add(f'<g shape-rendering="crispEdges"><rect x="{px + .5}" y="130.5" width="{pw}" height="24" fill="{t["sheet"]}" stroke="{t["ink"]}"/>'
-            f'<rect x="{px + 8}" y="137" width="52" height="3" fill="{t["ink"]}"/><rect x="{px + 8}" y="144" width="78" height="3" fill="{t["rule"]}"/></g>')
+    gear_stamp(svg, 756, 56, 54)
+    px, pw = 562, 108
+    svg.add(
+        f'<rect x="{px + 0.5}" y="128.5" width="{pw}" height="26" rx="6" fill="{t["recess"]}" stroke="{t["line"]}"/>'
+        f'<circle cx="{px + 11}" cy="137.5" r="2.5" fill="{t["agent"]}"/>'
+        f'<rect x="{px + 18}" y="136" width="46" height="3" rx="1.5" fill="{t["ink"]}"/>'
+        f'<rect x="{px + 10}" y="144" width="76" height="3" rx="1.5" fill="{t["muted"]}" fill-opacity="0.45"/>'
+    )
     svg.add(worker(t, px + 26, 184, 0))
     svg.add(worker(t, px + pw - 26, 184, 1))
-    svg.add(foreman(t, 748, 184))
-    svg.add(tick(t, 750, 142, "check"))
+    svg.add(foreman(t, 730, 184))
+    svg.add(tick(t, 732, 140, "check"))
+
     top = 184
-    svg.add(f'<line x1="0" y1="{top + 0.5}" x2="{WIDTH}" y2="{top + 0.5}" stroke="{t["ink"]}"/>')
-    cells = [
-        ("Title", "davisbuilds.net"),
-        ("Drawn", "D. Gee"),
-        ("Focus", "AI infra · evals · context engineering"),
-    ]
-    widths = [170, 110, 560]
-    x = 0
-    for (name, value), width in zip(cells, widths):
-        if x:
-            svg.add(f'<line x1="{x + 0.5}" y1="{top}" x2="{x + 0.5}" y2="244" stroke="{t["rule"]}"/>')
-        svg.label(x + 14, top + 22, name, size=10)
-        svg.add(svg.txt(x + 14, top + 44, value, "mono", 12.5, t["ink"]))
-        x += width
+    svg.add(f'<rect x="0" y="{top}" width="{WIDTH}" height="{height - top}" fill="{t["recess"]}" fill-opacity="0.45"/>')
+    svg.add(f'<line x1="0" y1="{top + 0.5}" x2="{WIDTH}" y2="{top + 0.5}" stroke="{t["line"]}"/>')
+    svg.add(f'<circle cx="28" cy="{top + 24}" r="3.5" fill="{t["ok"]}"/>')
+    svg.add(svg.txt(40, top + 28, [
+        ("AI infra", t["ink"]),
+        ("  ·  ", t["muted"]),
+        ("evals", t["ink"]),
+        ("  ·  ", t["muted"]),
+        ("context engineering", t["ink"]),
+    ], "mono", 11.5, t["ink"]))
+    svg.add(svg.txt(WIDTH - 24, top + 28, "writing · workshop · oneshots · now", "mono", 11, t["muted"], anchor="end"))
     return svg.render()
 
 
@@ -370,117 +434,128 @@ def plural(n: int, word: str) -> str:
 def fmt_range(streak: Streak) -> str:
     if not streak.start or not streak.end:
         return "no streak"
-    def short(d: dt.date) -> str:
-        return f"{d:%b} {d.day}, {d.year}"
-    return f"{short(streak.start)} – {short(streak.end)}"
+    if streak.start.year == streak.end.year:
+        return f"{streak.start:%b} {streak.start.day} - {streak.end:%b} {streak.end.day}, {streak.end.year}"
+    return f"{streak.start:%b} {streak.start.day}, '{streak.start:%y} - {streak.end:%b} {streak.end.day}, '{streak.end:%y}"
 
 
 def readout(theme: dict[str, str], cal: Calendar, repos: Repos, read: dt.date) -> str:
     t = theme
     best_day = max(cal.days, key=lambda d: d.count)
     longest, current = longest_streak(cal.days), current_streak(cal.days)
-    height = 452
+    height = 482
     svg = Svg(height, t, f"GitHub readout: {cal.total:,} contributions in the last year, "
               f"longest streak {longest.length} days, best day {best_day.count}.")
-    svg.add(f'<line x1="0" y1="34.5" x2="{WIDTH}" y2="34.5" stroke="{t["ink"]}"/>')
-    svg.label(20, 22, "Readout · GitHub")
-    svg.label(WIDTH - 20, 22, f"Read {read.isoformat()}", anchor="end")
+    folder_bar(svg, "~/github", f"read {read.isoformat()}")
+
+    bezel_x, bezel_y, bezel_w, bezel_h = 20, 56, WIDTH - 40, 114
+    oled_x, oled_y, oled_w, oled_h = bezel_x + 8, bezel_y + 8, bezel_w - 16, bezel_h - 16
+    svg.add(f'<rect x="{bezel_x + 0.5}" y="{bezel_y + 0.5}" width="{bezel_w - 1}" height="{bezel_h - 1}" rx="12" '
+            f'fill="{t["recess"]}" stroke="{t["line"]}"/>')
+    svg.add(f'<rect x="{oled_x}" y="{oled_y}" width="{oled_w}" height="{oled_h}" rx="8" fill="{t["oled_bg"]}"/>')
+
+    svg.add(f'<circle cx="{oled_x + 16}" cy="{oled_y + 15}" r="3" fill="{t["oled_ok"]}"/>')
+    svg.add(svg.txt(oled_x + 25, oled_y + 18.5, "GITHUB · TRAILING YEAR", "mono", 9.5, t["oled_muted"],
+                    extra=' letter-spacing="0.06em"'))
+    svg.add(svg.txt(oled_x + oled_w - 14, oled_y + 18.5,
+                    f"{plural(repos.public, 'public repo')} · {plural(repos.stars, 'star')} · {plural(repos.followers, 'follower')}",
+                    "mono", 10, t["oled_muted"], anchor="end"))
+    svg.add(f'<line x1="{oled_x + 12}" y1="{oled_y + 28.5}" x2="{oled_x + oled_w - 12}" y2="{oled_y + 28.5}" '
+            f'stroke="{t["oled_line"]}"/>')
 
     tiles = [
-        ("Contributions · last year", f"{cal.total:,}", "as shown on this profile", t["ink"]),
-        ("Longest streak", f"{longest.length} days", fmt_range(longest), t["ink"]),
+        ("Contributions", f"{cal.total:,}", "last 365 days", t["oled_fg"]),
+        ("Longest streak", f"{longest.length} days", fmt_range(longest), t["oled_fg"]),
         ("Current streak", f"{current.length} days",
-         f"since {current.start:%b} {current.start.day}" if current.start else "none running", t["ink"]),
+         f"since {current.start:%b} {current.start.day}" if current.start else "none running",
+         t["oled_ok"] if current.length else t["oled_fg"]),
         ("Best day", f"{best_day.count}", f"{best_day.date:%b} {best_day.date.day}, {best_day.date.year}",
-         t["signal"]),
+         t["oled_signal"]),
     ]
-    tile_w = WIDTH / 4
+    tile_w = oled_w / 4
     for i, (name, value, note, color) in enumerate(tiles):
-        x = i * tile_w
+        x = oled_x + i * tile_w
         if i:
-            svg.add(f'<line x1="{x + 0.5}" y1="35" x2="{x + 0.5}" y2="128" stroke="{t["rule"]}"/>')
-        svg.label(x + 14, 58, name, size=10)
-        svg.add(svg.txt(x + 14, 94, value, "mono-bold", 28, color, extra=' letter-spacing="-0.03em"'))
-        svg.label(x + 14, 116, note, size=10.5, upper=False)
-    svg.add(f'<line x1="0" y1="128.5" x2="{WIDTH}" y2="128.5" stroke="{t["ink"]}"/>')
+            svg.add(f'<line x1="{x + 0.5}" y1="{oled_y + 36}" x2="{x + 0.5}" y2="{oled_y + oled_h - 10}" '
+                    f'stroke="{t["oled_line"]}"/>')
+        svg.label(x + 14, oled_y + 46, name, fill=t["oled_muted"], size=9.5)
+        svg.add(svg.txt(x + 14, oled_y + 73, value, "mono-bold", 24, color, extra=' letter-spacing="-0.03em"'))
+        svg.label(x + 14, oled_y + 89, note, fill=t["oled_muted"], size=9.5, upper=False)
 
-    svg.label(20, 154, "Contributions · trailing year · GitHub's shading")
-    pitch, cell, x0, y0 = 14, 11, 48, 182
+    svg.label(22, 198, "Contribution calendar · GitHub shading")
+    pitch, cell, x0, y0 = 14, 11, 50, 226
+    legend_x = WIDTH - 60 - 5 * pitch
+    svg.label(legend_x - 8, 198, "Less", anchor="end", size=9.5, upper=False)
+    fills = ["", "0.28", "0.5", "0.74", "1"]
+    for level in range(5):
+        lx = legend_x + level * pitch
+        if level:
+            svg.add(f'<rect x="{lx}" y="189" width="10" height="10" rx="2.5" fill="{t["signal"]}" '
+                    f'fill-opacity="{fills[level]}"/>')
+        else:
+            svg.add(f'<rect x="{lx}" y="189" width="10" height="10" rx="2.5" fill="{t["cell_empty"]}"/>')
+    svg.label(legend_x + 5 * pitch + 4, 198, "More", size=9.5, upper=False)
+
     first = cal.days[0].date
     start = first - dt.timedelta(days=(first.weekday() + 1) % 7)  # WHY: GitHub's weeks start on Sunday
-    fills = ["", "0.3", "0.52", "0.76", "1"]
     month_seen = set()
     for day in cal.days:
         col = (day.date - start).days // 7
         row = (day.date.weekday() + 1) % 7
         x, y = x0 + col * pitch, y0 + row * pitch
         if day.level:
-            svg.add(f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" fill="{t["signal"]}" '
+            svg.add(f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" rx="2.5" fill="{t["signal"]}" '
                     f'fill-opacity="{fills[day.level]}"/>')
         else:
-            svg.add(f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" fill="{t["rule"]}" '
-                    f'fill-opacity="0.45"/>')
+            svg.add(f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" rx="2.5" fill="{t["cell_empty"]}"/>')
         key = (day.date.year, day.date.month)
         if day.date.day <= 7 and row == 0 and key not in month_seen:
             month_seen.add(key)
             svg.label(x, y0 - 8, f"{day.date:%b}", size=9.5, upper=False)
     for row, name in ((1, "Mon"), (3, "Wed"), (5, "Fri")):
-        svg.label(20, y0 + row * pitch + 9.5, name, size=9.5, upper=False)
-    legend_x = WIDTH - 58 - 5 * pitch
-    svg.label(legend_x - 8, 300, "Less", anchor="end", size=9.5, upper=False)
-    for level in range(5):
-        x = legend_x + level * pitch
-        if level:
-            svg.add(f'<rect x="{x}" y="291" width="{cell}" height="{cell}" fill="{t["signal"]}" '
-                    f'fill-opacity="{fills[level]}"/>')
-        else:
-            svg.add(f'<rect x="{x}" y="291" width="{cell}" height="{cell}" fill="{t["rule"]}" '
-                    f'fill-opacity="0.45"/>')
-    svg.label(legend_x + 5 * pitch + 4, 300, "More", size=9.5, upper=False)
+        svg.label(22, y0 + row * pitch + 9.5, name, size=9.5, upper=False)
 
-    top = 318
-    svg.add(f'<line x1="20" y1="{top + 0.5}" x2="{WIDTH - 20}" y2="{top + 0.5}" stroke="{t["rule"]}" '
-            f'stroke-dasharray="3 3"/>')
-    svg.label(20, top + 24, "Languages · public repos, by bytes")
-    svg.label(WIDTH - 20, top + 24,
-              f"{plural(repos.public, 'public repo')} · {plural(repos.stars, 'star')} · "
-              f"{plural(repos.followers, 'follower')}",
-              anchor="end", upper=False)
-    bar_x, bar_w, bar_y = 20, WIDTH - 40, top + 36
-    shades = ["1", "0.72", "0.52", "0.36", "0.24", "0.15", "0.08"]
-    x = bar_x
-    for i, (name, share) in enumerate(repos.languages):
-        w = bar_w * share
-        color = t["signal"] if i == 0 else t["ink"]
-        opacity = "1" if i == 0 else shades[i]
-        svg.add(f'<rect x="{x:.2f}" y="{bar_y}" width="{max(w, 1):.2f}" height="10" fill="{color}" '
-                f'fill-opacity="{opacity}"/>')
-        x += w
-    col_w = bar_w / 4
-    for i, (name, share) in enumerate(repos.languages):
-        cx, cy = bar_x + (i % 4) * col_w, bar_y + 30 + (i // 4) * 18
-        color = t["signal"] if i == 0 else t["ink"]
-        opacity = "1" if i == 0 else shades[i]
-        svg.add(f'<rect x="{cx}" y="{cy - 8}" width="8" height="8" fill="{color}" fill-opacity="{opacity}"/>')
-        svg.add(svg.txt(cx + 14, cy, f"{name} {share * 100:.1f}%", "mono", 11, t["ink"]))
-
-    svg.add(worker(t, 806, 128, 0))
-    svg.add(tick(t, 808, 92))
     today = cal.days[-1].date
     tx = x0 + (today - start).days // 7 * pitch
     ty = y0 + ((today.weekday() + 1) % 7) * pitch
-    wx = tx + pitch + 12
-    svg.add(f'<rect x="{wx - cell / 2}" y="{ty + cell - 16 - cell}" width="{cell}" height="{cell}" fill="{t["signal"]}"/>')
+    wx = min(tx + pitch + 12, WIDTH - 20)
+    svg.add(f'<rect x="{wx - cell / 2}" y="{ty + cell - 16 - cell}" width="{cell}" height="{cell}" rx="2.5" fill="{t["signal"]}"/>')
     svg.add(worker(t, wx, ty + cell, 0, 2))
+
+    top = 340
+    svg.add(f'<line x1="22" y1="{top + 0.5}" x2="{WIDTH - 22}" y2="{top + 0.5}" stroke="{t["line"]}"/>')
+    svg.label(22, top + 24, "Languages · public repos, by bytes")
+    bar_x, bar_w, bar_y = 22, WIDTH - 44, top + 36
+    svg.add_def(f'<clipPath id="lang-bar"><rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="10" rx="5"/></clipPath>')
+    shades = ["1", "0.9", "0.68", "0.48", "0.32", "0.22", "0.14"]
+    bar_rects = []
+    x = float(bar_x)
+    for i, (name, share) in enumerate(repos.languages):
+        w = bar_w * share
+        color = t["signal"] if i == 0 else (t["ok"] if i == 1 else t["ink"])
+        opacity = shades[min(i, len(shades) - 1)]
+        bar_rects.append(f'<rect x="{x:.2f}" y="{bar_y}" width="{max(w, 1):.2f}" height="10" fill="{color}" fill-opacity="{opacity}"/>')
+        x += w
+    svg.add(f'<g clip-path="url(#lang-bar)">{"".join(bar_rects)}</g>')
+    col_w = bar_w / 4
+    for i, (name, share) in enumerate(repos.languages):
+        cx, cy = bar_x + (i % 4) * col_w, bar_y + 30 + (i // 4) * 18
+        color = t["signal"] if i == 0 else (t["ok"] if i == 1 else t["ink"])
+        opacity = shades[min(i, len(shades) - 1)]
+        svg.add(f'<rect x="{cx}" y="{cy - 8}" width="8" height="8" rx="2" fill="{color}" fill-opacity="{opacity}"/>')
+        svg.add(svg.txt(cx + 14, cy, f"{name} {share * 100:.1f}%", "mono", 11, t["ink"]))
+
+    footer_y = height - 38
     svg.css = LANE_MOTION
-    crew = "".join(walker(t, wx, height - 35, i) for i, wx in enumerate((726, 758, 790)))
+    crew = "".join(walker(t, lx, footer_y, i) for i, lx in enumerate((716, 748, 780)))
     svg.add(f'<g class="lane">{crew}</g>')
 
-    svg.add(f'<line x1="0" y1="{height - 34.5}" x2="{WIDTH}" y2="{height - 34.5}" stroke="{t["ink"]}"/>')
-    svg.add(svg.txt(20, height - 13, [
+    svg.add(f'<rect x="0" y="{footer_y}" width="{WIDTH}" height="{height - footer_y}" fill="{t["recess"]}" fill-opacity="0.45"/>')
+    svg.add(f'<line x1="0" y1="{footer_y + 0.5}" x2="{WIDTH}" y2="{footer_y + 0.5}" stroke="{t["line"]}"/>')
+    svg.add(svg.txt(22, height - 15, [
         ("SRC ", t["ink"]), ("GitHub contribution calendar + REST API · ", None),
         ("READ ", t["ink"]), (f"{read.isoformat()} · ", None),
-        ("SCOPE ", t["ink"]), ("all contributions GitHub counts; languages from public repos", None),
+        ("SCOPE ", t["ink"]), ("all counted contributions; public repo languages", None),
     ], "mono", 10, t["muted"]))
     return svg.render()
 
