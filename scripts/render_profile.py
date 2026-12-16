@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Render the profile README's images in davisbuilds.net's Signal hardware style.
 
-Writes four SVGs to profile/: a masthead and a GitHub readout, each in a light
-and a dark variant for the README's <picture> elements.
+Writes SVGs to profile/, each in a light and a dark variant for the README's
+<picture> elements: a masthead, a GitHub readout, and the workshop panels. An SVG
+shown as an image can't hold links, so each workshop row and card is its own
+image, stacked edge to edge, and the README block that links them is rewritten
+from the same project list.
 
 The readout reads the same public contribution calendar GitHub draws on the
 profile page, so its totals, streaks, and best day agree with the graph below
 it. (The GraphQL contributionsCollection API reports fewer contributions than
 that calendar for this account, so it is not used.) Languages and repository
-counts come from public, non-fork repositories through the REST API.
+counts come from public, non-fork repositories through the REST API. The
+workshop's created and last-signal dates come from the same listing.
 
 GitHub strips CSS and web fonts from READMEs, so each SVG embeds its own fonts,
 instanced from the site's variable fonts and subset to the characters it uses.
@@ -16,7 +20,8 @@ Motion is CSS inside the SVG too. It sits behind prefers-reduced-motion, and the
 markup without it is a complete still, for that and for anything that won't animate.
 
 Needs fontTools and brotli: uv run --with fonttools --with brotli python ...
-A calendar that fails its parse control exits 1 without writing anything.
+A calendar that fails its parse control, or a workshop project that isn't a
+public repository, exits 1 without writing anything.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import functools
 import html
 import io
 import json
@@ -41,6 +47,8 @@ from fontTools.varLib import instancer
 ROOT = Path(__file__).resolve().parents[1]
 FONTS = ROOT / "assets" / "fonts"
 OUT = ROOT / "profile"
+README = ROOT / "README.md"
+SITE = "https://davisbuilds.net"
 USER = "davisbuilds"
 CALENDAR_URL = f"https://github.com/users/{USER}/contributions"
 API = "https://api.github.com"
@@ -97,6 +105,8 @@ FACES = {
     "sub": ("Bricolage Sub", "bricolage-grotesque.woff2", {"wght": 500}),
     "mono": ("JetBrains Mono", "jetbrains-mono.woff2", {"wght": 450}),
     "mono-bold": ("JetBrains Mono Bold", "jetbrains-mono.woff2", {"wght": 700}),
+    "part": ("Bricolage Part", "bricolage-grotesque.woff2", {"wght": 600}),
+    "read": ("Newsreader Read", "newsreader.woff2", {"wght": 400, "opsz": 14}),
 }
 
 FOLDER_PATH = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
@@ -192,11 +202,23 @@ class Repos:
     stars: int
     followers: int
     languages: list[tuple[str, float]]
+    signals: dict[str, tuple[dt.date, dt.date]]
+
+
+def list_repos(token: str | None) -> list[dict]:
+    repos: list[dict] = []
+    page = 1
+    while True:
+        batch = json.loads(fetch(f"{API}/users/{USER}/repos?type=owner&per_page=100&page={page}", token))
+        repos += batch
+        if len(batch) < 100:
+            return repos
+        page += 1
 
 
 def read_repos(token: str | None) -> Repos:
     user = json.loads(fetch(f"{API}/users/{USER}", token))
-    repos = json.loads(fetch(f"{API}/users/{USER}/repos?type=owner&per_page=100", token))
+    repos = list_repos(token)
     own = [r for r in repos if not r["fork"] and not r["archived"]]
     totals: dict[str, int] = {}
     for repo in own:
@@ -214,13 +236,49 @@ def read_repos(token: str | None) -> Repos:
         stars=sum(r["stargazers_count"] for r in own),
         followers=user["followers"],
         languages=top,
+        signals={r["name"]: (dt.date.fromisoformat(r["created_at"][:10]), dt.date.fromisoformat(r["pushed_at"][:10]))
+                 for r in repos if not r["private"]},
     )
 
 
-def font_face(face: str, text: str) -> str:
-    family, source, location = FACES[face]
-    font = TTFont(FONTS / source)
+@functools.cache
+def instance(face: str) -> bytes:
+    _, source, location = FACES[face]
+    # WHY: a recalculated timestamp changes every image's bytes on every run.
+    font = TTFont(FONTS / source, recalcTimestamp=False)
     font = instancer.instantiateVariableFont(font, location)
+    buffer = io.BytesIO()
+    font.flavor = None
+    font.save(buffer)
+    return buffer.getvalue()
+
+
+def load(face: str) -> TTFont:
+    return TTFont(io.BytesIO(instance(face)), recalcTimestamp=False)
+
+
+def text_width(text: str, face: str, size: float) -> float:
+    font = load(face)
+    cmap, metrics = font.getBestCmap(), font["hmtx"]
+    return sum(metrics[cmap[ord(c)]][0] for c in text) * size / font["head"].unitsPerEm
+
+
+def wrap(text: str, face: str, size: float, width: float, limit: int = 2) -> list[str]:
+    lines: list[str] = []
+    for word in text.split():
+        joined = f"{lines[-1]} {word}" if lines else word
+        if lines and text_width(joined, face, size) <= width:
+            lines[-1] = joined
+        else:
+            lines.append(word)
+    if len(lines) > limit:
+        raise ValueError(f"needs more than {limit} lines: {text}")
+    return lines
+
+
+def font_face(face: str, text: str) -> str:
+    family = FACES[face][0]
+    font = load(face)
     options = subset.Options()
     options.flavor = "woff2"
     options.layout_features = ["kern", "liga", "tnum"]
@@ -238,8 +296,10 @@ def font_face(face: str, text: str) -> str:
 class Svg:
     """Collects elements and the text each font must cover."""
 
-    def __init__(self, height: int, theme: dict[str, str], title: str):
+    def __init__(self, height: int, theme: dict[str, str], title: str, width: int = WIDTH,
+                 edges: str = "tblr", top: int = 0):
         self.height, self.t, self.title = height, theme, title
+        self.width, self.edges, self.top = width, edges, top
         self.defs: list[str] = []
         self.parts: list[str] = []
         self.css = ""
@@ -272,22 +332,24 @@ class Svg:
     def render(self) -> str:
         faces = "".join(font_face(face, text) for face, text in self.text.items() if text)
         t = self.t
-        defs_markup = (
-            f'<defs><clipPath id="card"><rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{self.height - 1}" rx="16"/></clipPath>'
-            + "".join(self.defs)
-            + "</defs>"
-        )
+        # WHY: a side that continues into the neighbouring image is pushed off canvas,
+        # which hides its border and corners.
+        x0 = 0.5 if "l" in self.edges else -20
+        x1 = self.width - 0.5 if "r" in self.edges else self.width + 20
+        y0 = self.top + 0.5 if "t" in self.edges else -20
+        y1 = self.height - 0.5 if "b" in self.edges else self.height + 20
+        box = f'x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="16"'
+        defs_markup = f'<defs><clipPath id="card"><rect {box}/></clipPath>' + "".join(self.defs) + "</defs>"
         return (
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{self.height}" '
-            f'viewBox="0 0 {WIDTH} {self.height}" role="img" aria-label="{html.escape(self.title)}">'
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.width}" height="{self.height}" '
+            f'viewBox="0 0 {self.width} {self.height}" role="img" aria-label="{html.escape(self.title)}">'
             f"<title>{html.escape(self.title)}</title><style>{faces}{self.css}</style>"
             f"{defs_markup}"
-            f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{self.height - 1}" rx="16" fill="{t["panel"]}"/>'
+            f'<rect {box} fill="{t["panel"]}"/>'
             f'<g clip-path="url(#card)">'
             + "".join(self.parts)
             + "</g>"
-            f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{self.height - 1}" rx="16" fill="none" '
-            f'stroke="{t["line"]}" stroke-width="1"/></svg>\n'
+            f'<rect {box} fill="none" stroke="{t["line"]}" stroke-width="1"/></svg>\n'
         )
 
 
@@ -560,6 +622,147 @@ def readout(theme: dict[str, str], cal: Calendar, repos: Repos, read: dt.date) -
     return svg.render()
 
 
+@dataclass
+class Project:
+    name: str
+    function: str
+    lang: str
+    repo: str = ""
+    kind: str = ""
+
+    @property
+    def slug(self) -> str:
+        return self.repo or self.name
+
+    @property
+    def url(self) -> str:
+        return f"https://github.com/{USER}/{self.slug}"
+
+
+# WHY: copied from davisbuilds.net src/data/parts.ts so the profile lists what the site does.
+PARTS = [
+    Project("agentmonitor", "Local observability for coding agents: sessions, tool calls, costs, search", "TypeScript"),
+    Project("dojo", "Cross-harness skills, hooks, generated adapters, contract validation", "Python"),
+    Project("engram", "One canonical markdown memory store rendered into Claude Code and Codex", "Go"),
+    Project("skilleval", "Agent skills against vanilla setups on the same tasks: quality, tokens, cost, time", "Python"),
+    Project("openbench", "Same model, different wrapper: harness benchmark on correctness, speed, cost", "Python"),
+    Project("fetchmd", "Token-efficient webpage-to-Markdown CLI for agents", "TypeScript"),
+    Project("envdiff", "Deterministic environment-contract analysis for repositories", "Go"),
+    Project("oneshots", "Single-file capability demos, each labeled with the model that built it", "Python"),
+    Project("mlsearch", "Autoresearch experiment in semantic search over arXiv cs.LG", "Python"),
+]
+APPS = [
+    Project("podsave", "A YouTube URL becomes a curated Obsidian note.", "Python", kind="cli"),
+    Project("feed", "Newsletter digest CLI.", "Python", kind="cli"),
+    Project("Influence Index", "An illustrated field guide to people who shaped industries, institutions, and culture.",
+            "TypeScript", repo="influence-index", kind="live"),
+    Project("davisbuilds.net", "The source for davisbuilds.net, a static Astro build.", "TypeScript", kind="web"),
+]
+SHORT_LANG = {"TypeScript": "TS"}
+BARS = 8
+COLUMNS = {"Part": 22, "Function": 150, "Lang": 510, "Created": 588, "Last signal": 678}
+
+
+def arrow(x: float, y: float, color: str) -> str:
+    return (f'<svg x="{x}" y="{y}" width="11" height="11" viewBox="0 0 24 24">'
+            f'<path d="M7 17L17 7M9 7h8v8" fill="none" stroke="{color}" stroke-width="2.1" '
+            f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+def parts_head(theme: dict[str, str], read: dt.date) -> str:
+    svg = Svg(73, theme, "Workshop parts. Links to davisbuilds.net/workshop.", edges="tlr")
+    folder_bar(svg, "~/workshop/parts", f"freshness bars drain 1/wk · GitHub read {read.isoformat()}",
+               right_arrow=True)
+    for name, x in COLUMNS.items():
+        svg.label(x, 64, name)
+    return svg.render()
+
+
+def part_row(theme: dict[str, str], part: Project, created: dt.date, pushed: dt.date, read: dt.date,
+             last: bool) -> str:
+    t = theme
+    svg = Svg(58, t, f"{part.name}: {part.function}", edges="blr" if last else "lr")
+    svg.add(f'<line x1="22" y1="0.5" x2="{WIDTH - 22}" y2="0.5" stroke="{t["line"]}"/>')
+    svg.add(svg.txt(COLUMNS["Part"], 34, part.name, "part", 15, t["ink"], extra=' letter-spacing="-0.01em"'))
+    lines = wrap(part.function, "read", 14, COLUMNS["Lang"] - COLUMNS["Function"] - 16)
+    first = 33.5 - (len(lines) - 1) * 9
+    for i, line in enumerate(lines):
+        svg.add(svg.txt(COLUMNS["Function"], first + i * 18, line, "read", 14, t["muted"]))
+    for x, value in ((COLUMNS["Lang"], part.lang), (COLUMNS["Created"], created.isoformat()),
+                     (COLUMNS["Last signal"] + 60, pushed.isoformat())):
+        svg.add(svg.txt(x, 33, value, "mono", 11, t["muted"]))
+    weeks = max(0, (read - pushed).days // 7)
+    for i in range(BARS):
+        svg.add(f'<rect x="{COLUMNS["Last signal"] + i * 6.5}" y="24" width="4" height="11" rx="1" '
+                f'fill="{t["ok"] if i >= weeks else t["line"]}"/>')
+    return svg.render()
+
+
+def apps_head(theme: dict[str, str]) -> str:
+    svg = Svg(57, theme, "Workshop apps: products and experiments. Links to davisbuilds.net/workshop.", edges="tlr")
+    folder_bar(svg, "~/workshop/apps", "Products and experiments", right_arrow=True)
+    return svg.render()
+
+
+def app_card(theme: dict[str, str], app: Project, left: bool, last: bool) -> str:
+    t = theme
+    width, card_h = WIDTH // 2, 112
+    svg = Svg(card_h + (20 if last else 12), t, f"{app.name}: {app.function}", width=width,
+              edges=("l" if left else "r") + ("b" if last else ""))
+    x, w = (20 if left else 6), width - 26
+    svg.add(f'<rect x="{x + 0.5}" y="0.5" width="{w - 1}" height="{card_h - 1}" rx="12" '
+            f'fill="{t["chassis"]}" stroke="{t["line"]}"/>')
+    svg.add(svg.txt(x + 16, 29, app.name, "part", 17, t["ink"], extra=' letter-spacing="-0.02em"'))
+    pill = f"{app.kind} · {SHORT_LANG.get(app.lang, app.lang)}"
+    color = t["signal"] if app.kind == "live" else t["muted"]
+    pill_w = round(text_width(pill, "mono", 10.5)) + 18
+    pill_x = x + w - 14 - pill_w
+    svg.add(f'<rect x="{pill_x + 0.5}" y="14.5" width="{pill_w}" height="20" rx="10" fill="{t["panel"]}" '
+            f'stroke="{color if app.kind == "live" else t["line"]}"/>')
+    svg.add(svg.txt(pill_x + 9.5, 28.5, pill, "mono", 10.5, color))
+    for i, line in enumerate(wrap(app.function, "read", 14, w - 32)):
+        svg.add(svg.txt(x + 16, 54 + i * 18, line, "read", 14, t["muted"]))
+    svg.add(svg.txt(x + 16, 96, "Source", "mono", 11.5, t["muted"]))
+    svg.add(arrow(x + 16 + text_width("Source", "mono", 11.5) + 5, 87, t["muted"]))
+    return svg.render()
+
+
+def workshop(theme: dict[str, str], repos: Repos, read: dt.date) -> dict[str, str]:
+    missing = [p.slug for p in PARTS + APPS if p.slug not in repos.signals]
+    if missing:
+        raise ValueError(f"not public repositories of {USER}: {', '.join(missing)}")
+    images = {"workshop-parts": parts_head(theme, read)}
+    for i, part in enumerate(PARTS):
+        images[f"workshop-part-{part.slug}"] = part_row(theme, part, *repos.signals[part.slug], read,
+                                                        i == len(PARTS) - 1)
+    images["workshop-apps"] = apps_head(theme)
+    for i, app in enumerate(APPS):
+        images[f"workshop-app-{app.slug}"] = app_card(theme, app, i % 2 == 0, i // 2 == (len(APPS) - 1) // 2)
+    return images
+
+
+def picture(name: str, url: str, alt: str, width: str = "100%") -> str:
+    return (f'<a href="{url}"><picture><source media="(prefers-color-scheme: dark)" srcset="./profile/{name}-dark.svg">'
+            f'<img align="top" width="{width}" alt="{html.escape(alt)}" src="./profile/{name}-light.svg"></picture></a>')
+
+
+def readme_block() -> str:
+    # WHY: any whitespace between these tags shows as a seam or wraps the card pairs.
+    parts = picture("workshop-parts", f"{SITE}/workshop", "Workshop parts") + "".join(
+        picture(f"workshop-part-{p.slug}", p.url, f"{p.name}: {p.function} ({p.lang})") for p in PARTS)
+    apps = picture("workshop-apps", f"{SITE}/workshop", "Workshop apps") + "".join(
+        picture(f"workshop-app-{a.slug}", a.url, f"{a.name}: {a.function} ({a.lang})", "50%") for a in APPS)
+    return f"<p>{parts}</p>\n<p>{apps}</p>"
+
+
+def replace_block(readme: str, block: str) -> str:
+    pattern = re.compile(r"(<!-- workshop:start -->\n).*?(\n<!-- workshop:end -->)", re.DOTALL)
+    updated, count = pattern.subn(lambda m: m.group(1) + block + m.group(2), readme)
+    if count != 1:
+        raise ValueError("README needs exactly one workshop:start / workshop:end pair")
+    return updated
+
+
 def verify_detectors() -> None:
     """Known-positive and known-negative cases for the parser and streaks."""
     def cell(date: str, n: int, level: int) -> str:
@@ -601,10 +804,25 @@ def main() -> int:
     repos = read_repos(os.environ.get("GITHUB_TOKEN"))
     read = dt.datetime.now(dt.timezone.utc).date()
 
+    images: dict[str, str] = {}
+    try:
+        for name, theme in THEMES.items():
+            images[f"masthead-{name}"] = masthead(theme)
+            images[f"readout-{name}"] = readout(theme, cal, repos, read)
+            images.update({f"{stem}-{name}": svg for stem, svg in workshop(theme, repos, read).items()})
+        readme = replace_block(README.read_text(), readme_block())
+    except ValueError as error:
+        print(f"Workshop rejected, nothing written: {error}", file=sys.stderr)
+        return 1
+
     args.out.mkdir(parents=True, exist_ok=True)
-    for name, theme in THEMES.items():
-        (args.out / f"masthead-{name}.svg").write_text(masthead(theme))
-        (args.out / f"readout-{name}.svg").write_text(readout(theme, cal, repos, read))
+    for name, svg in images.items():
+        (args.out / f"{name}.svg").write_text(svg)
+    for stale in args.out.glob("workshop-*.svg"):
+        if stale.stem not in images:
+            stale.unlink()
+    if args.out.resolve() == OUT:
+        README.write_text(readme)
     longest = longest_streak(cal.days)
     print(f"Rendered {args.out}: {cal.total:,} contributions, longest streak {longest.length} days, "
           f"best day {max(d.count for d in cal.days)}")

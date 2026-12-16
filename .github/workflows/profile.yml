@@ -51,7 +51,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git add profile
+          git add profile README.md
           if git diff --cached --quiet; then
             echo "Images unchanged"
             exit 0
