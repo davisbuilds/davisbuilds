@@ -486,7 +486,6 @@ def masthead(theme: dict[str, str]) -> str:
         ("  ·  ", t["muted"]),
         ("context engineering", t["ink"]),
     ], "mono", 11.5, t["ink"]))
-    svg.add(svg.txt(WIDTH - 24, top + 28, "writing · workshop · oneshots · now", "mono", 11, t["muted"], anchor="end"))
     return svg.render()
 
 
