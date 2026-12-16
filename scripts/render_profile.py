@@ -340,7 +340,9 @@ class Svg:
         defs_markup = f'<defs><clipPath id="card"><rect {box}/></clipPath>' + "".join(self.defs) + "</defs>"
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.width}" height="{self.height}" '
-            f'viewBox="0 0 {self.width} {self.height}" role="img" aria-label="{html.escape(self.title)}">'
+            # WHY: WebKit rounds an image's height, and keeping the aspect ratio then insets short rows' sides.
+            f'viewBox="0 0 {self.width} {self.height}" preserveAspectRatio="none" '
+            f'role="img" aria-label="{html.escape(self.title)}">'
             f"<title>{html.escape(self.title)}</title><style>{faces}{self.css}</style>"
             f"{defs_markup}"
             f'<rect {box} fill="{t["panel"]}"/>'
