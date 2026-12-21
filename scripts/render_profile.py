@@ -640,7 +640,6 @@ PARTS = [
     Project("skilleval", "Agent skills against vanilla setups on the same tasks: quality, tokens, cost, time"),
     Project("openbench", "Same model, different wrapper: harness benchmark on correctness, speed, cost"),
     Project("fetchmd", "Token-efficient webpage-to-Markdown CLI for agents"),
-    Project("envdiff", "Deterministic environment-contract analysis for repositories"),
     Project("oneshots", "Single-file capability demos, each labeled with the model that built it"),
     Project("mlsearch", "Autoresearch experiment in semantic search over arXiv cs.LG"),
 ]
